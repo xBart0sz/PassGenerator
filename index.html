@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Generator haseł — prosty</title>
+<style>
+  body{font-family:system-ui,Arial;background:#f7f7fb;padding:24px}
+  .card{max-width:520px;margin:0 auto;background:#fff;padding:18px;border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,0.06)}
+  label{display:block;margin:10px 0}
+  input[type="number"]{width:80px}
+  #result{width:100%;padding:10px;font-size:16px}
+  button{margin-top:10px;padding:8px 12px}
+  .row{display:flex;gap:12px;align-items:center}
+</style>
+</head>
+<body>
+  <div class="card">
+    <h2>Generator haseł</h2>
+
+    <label class="row">
+      Długość:
+      <input id="length" type="number" min="4" max="128" value="12">
+    </label>
+
+    <label><input id="lower" type="checkbox" checked> małe litery (a-z)</label>
+    <label><input id="upper" type="checkbox" checked> duże litery (A-Z)</label>
+    <label><input id="numbers" type="checkbox" checked> cyfry (0-9)</label>
+    <label><input id="symbols" type="checkbox"> znaki specjalne (!@#...)</label>
+
+    <div class="row">
+      <button id="generate">Generuj</button>
+      <button id="copy" disabled>Kopiuj</button>
+      <span id="strength" style="margin-left:8px;color:#666"></span>
+    </div>
+
+    <input id="result" readonly placeholder="Tutaj pojawi się hasło">
+    <p style="font-size:13px;color:#666;margin-top:8px">
+      Uwaga: nie przechowuj haseł w zwykłym tekście i używaj menedżera haseł do przechowywania.
+    </p>
+  </div>
+
+<script>
+/* Zestawy znaków */
+const SETS = {
+  lower: 'abcdefghijklmnopqrstuvwxyz',
+  upper: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+  numbers: '0123456789',
+  symbols: '!@#$%^&*()-_=+[]{};:,.<>?/~`|\\'
+};
+
+/* Bezpieczne losowe inty: zwraca integer 0..max-1 */
+function secureRandomInt(max) {
+  // Uint32 i skalowanie (unikamy biasu dla bardzo dużych maxów - ok dla naszych zastosowań)
+  const array = new Uint32Array(1);
+  window.crypto.getRandomValues(array);
+  return array[0] % max;
+}
+
+/* Mieszamy tablicę (Fisher-Yates) */
+function shuffle(array) {
+  for (let i = array.length - 1; i > 0; i--) {
+    const j = secureRandomInt(i + 1);
+    [array[i], array[j]] = [array[j], array[i]];
+  }
+  return array;
+}
+
+/* Główna funkcja generująca hasło */
+function generatePassword(length, opts) {
+  // Zebranie dostępnych zestawów
+  let pool = '';
+  if (opts.lower) pool += SETS.lower;
+  if (opts.upper) pool += SETS.upper;
+  if (opts.numbers) pool += SETS.numbers;
+  if (opts.symbols) pool += SETS.symbols;
+
+  if (!pool) return ''; // brak wybranego zestawu
+
+  // Zapewnienie, że każdy wybrany typ wystąpi przynajmniej raz:
+  const requiredChars = [];
+  if (opts.lower) requiredChars.push(randomFrom(SETS.lower));
+  if (opts.upper) requiredChars.push(randomFrom(SETS.upper));
+  if (opts.numbers) requiredChars.push(randomFrom(SETS.numbers));
+  if (opts.symbols) requiredChars.push(randomFrom(SETS.symbols));
+
+  // Pozostałe znaki dobieramy losowo z całego poola
+  const remaining = length - requiredChars.length;
+  const result = requiredChars.slice();
+  for (let i = 0; i < remaining; i++) {
+    result.push(randomFrom(pool));
+  }
+
+  // Mieszamy wynik i zwracamy jako string
+  return shuffle(result).join('');
+}
+
+/* Helper: losowy znak ze stringa przy użyciu secureRandomInt */
+function randomFrom(str) {
+  const idx = secureRandomInt(str.length);
+  return str.charAt(idx);
+}
+
+/* Prosta ocena siły hasła (ilość znaków i typy) — tylko orientacyjnie */
+function passwordStrength(pw) {
+  if (!pw) return '';
+  let score = 0;
+  if (pw.length >= 8) score++;
+  if (pw.length >= 12) score++;
+  if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) score++;
+  if (/\d/.test(pw)) score++;
+  if (/[^A-Za-z0-9]/.test(pw)) score++;
+  if (score <= 1) return 'Słabe';
+  if (score <= 3) return 'Średnie';
+  return 'Silne';
+}
+
+/* PODPIĘCIE UI */
+const el = id => document.getElementById(id);
+const lengthEl = el('length');
+const lowerEl = el('lower');
+const upperEl = el('upper');
+const numbersEl = el('numbers');
+const symbolsEl = el('symbols');
+const generateBtn = el('generate');
+const copyBtn = el('copy');
+const resultEl = el('result');
+const strengthEl = el('strength');
+
+generateBtn.addEventListener('click', () => {
+  const length = Math.max(4, Math.min(128, parseInt(lengthEl.value || '12', 10)));
+  const opts = {
+    lower: lowerEl.checked,
+    upper: upperEl.checked,
+    numbers: numbersEl.checked,
+    symbols: symbolsEl.checked
+  };
+
+  // Jeśli długość mniejsza niż liczba wymaganych typów, zwiększamy
+  const selectedTypes = Object.values(opts).filter(Boolean).length;
+  const finalLength = Math.max(length, selectedTypes || 1);
+
+  const pw = generatePassword(finalLength, opts);
+  resultEl.value = pw;
+  copyBtn.disabled = !pw;
+  strengthEl.textContent = pw ? passwordStrength(pw) : '';
+});
+
+/* Kopiuj do schowka */
+copyBtn.addEventListener('click', async () => {
+  if (!resultEl.value) return;
+  try {
+    await navigator.clipboard.writeText(resultEl.value);
+    copyBtn.textContent = 'Skopiowano!';
+    setTimeout(() => copyBtn.textContent = 'Kopiuj', 1500);
+  } catch (e) {
+    alert('Nie udało się skopiować. Skopiuj ręcznie.');
+  }
+});
+</script>
+</body>
+</html>
